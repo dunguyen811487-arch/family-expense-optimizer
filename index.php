@@ -1,40 +1,106 @@
 <?php
+require_once __DIR__ . '/config/auth.php';
+
+require_login();
+
 $pageTitle = "Tài chính gia đình";
-$today = "Thứ Sáu, 13 tháng 11, 2026";
+$today = date('d/m/Y');
 ?>
 <!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><?= htmlspecialchars($pageTitle) ?> | FinHome</title>
+  <title><?= htmlspecialchars($pageTitle) ?> | Happy Home</title>
+  <link rel="icon" type="image/png" href="assets/images/logo-happy-home.png">
   <link rel="stylesheet" href="assets/css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
 <aside class="sidebar" id="sidebar">
-  <div class="brand"><div class="brand-mark">F</div><div><b>FinHome</b><small>QUẢN LÝ CHI TIÊU</small></div></div>
+  <div class="brand">
+    <img src="assets/images/logo-happy-home.png"
+         alt="Logo Happy Home"
+         style="width:85px;height:85px;object-fit:contain;flex-shrink:0;">
+
+    <div class="brand-text">
+        <b>Happy<br>Home</b>
+        <small>QUẢN LÝ CHI TIÊU</small>
+    </div>
+</div>
   <div class="nav-label">MENU CHÍNH</div>
   <button class="nav-item active" data-page="dashboard"><span>▦</span>Tổng quan</button>
   <button class="nav-item" data-page="transactions"><span>↕</span>Quản lý thu chi</button>
   <button class="nav-item" data-page="categories"><span>▤</span>Danh mục & hạn mức</button>
   <button class="nav-item" data-page="plans"><span>☷</span>Kế hoạch mua sắm</button>
   <button class="nav-item" data-page="optimize"><span>✧</span>Tối ưu hóa</button>
-  <div class="sidebar-bottom"><div class="family-card"><div class="avatar">GĐ</div><div><b>Gia đình Nguyễn</b><small>Bản demo giao diện</small></div></div></div>
+ <div class="sidebar-bottom">
+    <div class="family-card">
+        <div class="avatar">GĐ</div>
+
+        <div class="family-info">
+            <b>Gia đình Nguyễn</b>
+
+            <button type="button"
+                    class="view-members-btn"
+                    onclick="toggleFamilyMembers()">
+                Xem thành viên
+            </button>
+        </div>
+    </div>
+
+    <div id="familyMembersPanel" class="family-members-panel">
+        <h4>Thành viên gia đình</h4>
+        <div id="familyMembersList"></div>
+    </div>
+</div>
+  
 </aside>
 <div class="main">
   <header class="topbar">
     <button class="menu-toggle" id="menuToggle" aria-label="Mở menu">☰</button>
     <div class="crumb">Gia đình Nguyễn <span>/</span> <b id="pageCrumb">Tổng quan</b></div>
     <div class="top-right">
-      <label class="role-sel"><span>Xem với vai trò</span><select id="roleSel"><option value="thanh_vien">Thành viên</option><option value="chu_ho">Chủ hộ</option></select></label>
+      
+    <span class="role-sel">
+        Vai trò:
+        <?= $_SESSION['user']['vai_tro'] === 'chu_ho'
+            ? 'Chủ hộ'
+            : 'Thành viên' ?>
+    </span>
+
       <button class="bell" id="bellBtn" aria-label="Cảnh báo">🔔<i id="bellBadge" hidden>0</i></button>
       <div class="notif-panel" id="notifPanel">
         <div class="notif-head"><b>Cảnh báo</b><button class="text-btn" id="readAll">Đánh dấu tất cả đã đọc</button></div>
         <ul id="notifList"></ul>
       </div>
-      <div class="user"><div class="avatar small" id="userAvatar">HN</div><div><b id="userName">Hân Nguyễn</b><small id="userRole">Thành viên</small></div></div>
+      
+      <div class="user">
+          <div class="avatar small">
+              <?= htmlspecialchars(
+                  mb_substr($_SESSION['user']['ho_ten'], 0, 1, 'UTF-8')
+              ) ?>
+          </div>
+
+          <div>
+              <b>
+                  <?= htmlspecialchars($_SESSION['user']['ho_ten']) ?>
+              </b>
+
+              <small>
+                  <?= $_SESSION['user']['vai_tro'] === 'chu_ho'
+                      ? 'Chủ hộ'
+                      : 'Thành viên' ?>
+              </small>
+          </div>
+      </div>
+
+      <a class="btn secondary" href="logout.php">
+          Đăng xuất
+      </a>
+
     </div>
+
   </header>
   <main class="content">
 
@@ -42,22 +108,54 @@ $today = "Thứ Sáu, 13 tháng 11, 2026";
     <section class="page active" id="page-dashboard">
       <div class="page-heading">
         <div><p class="eyebrow"><?= strtoupper($today) ?></p><h1>Tình hình tháng này</h1><p class="sub">Những con số quan trọng nhất của gia đình bạn.</p></div>
-        <div class="head-actions"><button class="btn primary" data-add>＋ Thêm giao dịch</button></div>
+        <?php if ($_SESSION['user']['vai_tro'] === 'chu_ho'): ?>
+    <button type="button" class="btn primary" onclick="showInviteCode()">
+    Xem mã mời gia đình
+    </button>
+    <?php endif; ?>
       </div>
       <div class="hero">
-        <article class="hero-main"><small>Số dư tính toán</small><div class="big" id="balanceValue">0đ</div><div class="foot">Tính từ số dư ban đầu cộng thu, trừ chi đã ghi nhận</div></article>
-        <article class="card stat"><small>Thu tháng này</small><div class="val in-c" id="incomeValue">0đ</div><div class="delta" id="incomeDelta"></div></article>
-        <article class="card stat"><small>Chi tháng này</small><div class="val out-c" id="expenseValue">0đ</div><div class="delta" id="expenseDelta"></div></article>
+        <article class="hero-main">
+            <small>Số dư lũy kế đã chốt</small>
+            <div class="big" id="balanceValue">0đ</div>
+            <div class="foot" id="balanceNote">
+                Số dư được chốt đến hết tháng trước
+            </div>
+        </article>
+
+        
+
+        <article class="card stat">
+            <small>Thu tháng này</small>
+            <div class="val in-c" id="incomeValue">0đ</div>
+            <div class="delta" id="incomeDelta"></div>
+        </article>
+
+        <article class="card stat">
+            <small>Chi tháng này</small>
+            <div class="val out-c" id="expenseValue">0đ</div>
+            <div class="delta" id="expenseDelta"></div>
+        </article>
       </div>
-      <div id="notice"></div>
-      <div class="dash-grid">
-        <article class="panel"><div class="panel-head"><div><h3>Thu và chi 6 tháng gần nhất</h3><p>Đơn vị: triệu đồng</p></div></div><div class="chart-wrap"><canvas id="financeChart"></canvas></div></article>
-        <article class="panel"><div class="panel-head"><div><h3>Chi tiêu theo danh mục</h3><p>Tháng này</p></div></div><div class="donut-wrap"><canvas id="categoryChart"></canvas><div class="donut-center"><div><b id="donutTotal">0</b><br><small>Tổng chi</small></div></div></div><div class="legend" id="legend"></div></article>
+
+      <div class="card stat" style="margin-top: 16px;">
+          <small>Số dư tạm tính tháng này</small>
+          <div class="val" id="temporaryBalanceValue">0đ</div>
+          <div class="delta">
+              Số dư đã chốt + thu tháng này - chi tháng này
+          </div>
+          <span class="status">Chưa chốt</span>
       </div>
-      <div class="dash-grid2">
-        <article class="panel"><div class="panel-head"><div><h3>Giao dịch gần đây</h3></div><button class="text-btn" data-page="transactions">Xem tất cả →</button></div><div class="table-wrap"><table><thead><tr><th>NỘI DUNG</th><th>NGÀY</th><th class="right">SỐ TIỀN</th></tr></thead><tbody id="recentRows"></tbody></table></div></article>
-        <article class="panel"><div class="panel-head"><div><h3>Kế hoạch sắp tới</h3></div><button class="text-btn" data-page="plans">Tất cả →</button></div><div id="miniPlans"></div></article>
-      </div>
+            <div id="notice"></div>
+            <div class="dash-grid">
+              <article class="panel"><div class="panel-head"><div><h3>Thu và chi 6 tháng gần nhất</h3><p>Đơn vị: triệu đồng</p></div></div><div class="chart-wrap"><canvas id="financeChart"></canvas></div></article>
+              <article class="panel"><div class="panel-head"><div><h3>Chi tiêu theo danh mục</h3><p>Tháng này</p></div></div><div class="donut-wrap"><canvas id="categoryChart"></canvas><div class="donut-center"><div><b id="donutTotal">0</b><br><small>Tổng chi</small></div></div></div><div class="legend" id="legend"></div></article>
+            </div>
+            <div class="dash-grid2">
+              <article class="panel"><div class="panel-head"><div><h3>Giao dịch gần đây</h3></div><button class="text-btn" data-page="transactions">Xem tất cả →</button></div><div class="table-wrap"><table><thead><tr><th>NỘI DUNG</th><th>NGÀY</th><th class="right">SỐ TIỀN</th></tr></thead><tbody id="recentRows"></tbody></table></div></article>
+              <article class="panel"><div class="panel-head"><div><h3>Kế hoạch sắp tới</h3></div><button class="text-btn" data-page="plans">Tất cả →</button></div><div id="miniPlans"></div></article>
+            </div>
+
     </section>
 
     <!-- QUẢN LÝ THU CHI -->
@@ -106,8 +204,7 @@ $today = "Thứ Sáu, 13 tháng 11, 2026";
       <div class="opt-intro"><h2>Lập kế hoạch chi tiêu thông minh hơn</h2><p>Hệ thống dùng số dư hiện tại, chi phí dự kiến và mức ưu tiên để đưa ra phương án tham khảo.</p><button class="btn" id="runOptimize">✧ Phân tích kế hoạch</button></div>
       <div class="sum-row" id="optSummary"></div>
       <div class="panel"><div class="panel-head"><div><h3>Phương án đề xuất</h3><p>Kết quả minh họa cho dữ liệu demo</p></div><span class="pill" id="resultStatus">Chưa phân tích</span></div><div id="optimizationResult" class="empty">Nhấn “Phân tích kế hoạch” để xem kết quả.</div></div>
-      <p class="disclaimer" id="optMethod" hidden><b>Cách tính:</b> xếp kế hoạch theo mức ưu tiên rồi theo hạn, trừ dần vào số dư; phần thiếu được ước tính bằng thặng dư trung bình 3 tháng gần nhất. Hạn mức danh mục không tham gia phép tính.</p>
-      <p class="disclaimer">Đây là công cụ hỗ trợ lập kế hoạch dựa trên dữ liệu người dùng nhập, không thực hiện giao dịch hoặc quản lý tiền thật.</p>
+      
     </section>
   </main>
 </div>
@@ -147,5 +244,29 @@ $today = "Thứ Sáu, 13 tháng 11, 2026";
   </form>
 </div></div>
 <script src="assets/js/app.js"></script>
+
+<!-- HỘP THOẠI MÃ MỜI GIA ĐÌNH -->
+<div id="inviteModal" class="invite-modal-overlay">
+    <div class="invite-modal-content">
+
+        <h3>Mã mời gia đình</h3>
+
+        <p>Chia sẻ mã này cho người thân để họ tham gia gia đình.</p>
+
+        <h2 id="inviteCode">Đang tải...</h2>
+
+        <button type="button" onclick="copyInviteCode()">
+            Sao chép mã
+        </button>
+
+        <button type="button" onclick="closeInviteCode()">
+            Đóng
+        </button>
+
+    </div>
+</div>
+
 </body>
 </html>
+
+

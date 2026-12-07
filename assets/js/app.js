@@ -10,10 +10,61 @@ const COLORS=['#2563eb','#0f9d6e','#e0a21b','#8b5cf6','#d9622b','#64748b'];
 const store={get(k){try{return JSON.parse(localStorage.getItem('finhome_'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('finhome_'+k,JSON.stringify(v))}catch(e){}}};
 
 const DEF=[['Lương','income'],['Thưởng','income'],['Bán đồ cũ','income'],['Khác','income'],['Ăn uống','expense',5000000],['Sinh hoạt','expense',3000000],['Di chuyển','expense',1500000],['Y tế','expense',1000000],['Giáo dục','expense',2000000],['Khác','expense',1500000]].map(([name,type,limit=0])=>({name,type,limit}));
-let cats=store.get('cats')||DEF;const CATS={income:[],expense:[]},LIMITS={};
-function rebuildCats(){CATS.income=cats.filter(c=>c.type==='income').map(c=>c.name);CATS.expense=cats.filter(c=>c.type==='expense').map(c=>c.name);Object.keys(LIMITS).forEach(k=>delete LIMITS[k]);cats.filter(c=>c.type==='expense'&&c.limit).forEach(c=>LIMITS[c.name]=c.limit)}
-rebuildCats();
-let nid=1;
+let cats = [];
+
+const CATS = {
+    income: [],
+    expense: []
+};
+
+const LIMITS = {};
+
+function rebuildCats() {
+    CATS.income = cats
+        .filter(c => c.type === 'income')
+        .map(c => c.name);
+
+    CATS.expense = cats
+        .filter(c => c.type === 'expense')
+        .map(c => c.name);
+
+    Object.keys(LIMITS).forEach(k => delete LIMITS[k]);
+
+    cats
+        .filter(c => c.type === 'expense' && c.limit > 0)
+        .forEach(c => {
+            LIMITS[c.name] = c.limit;
+        });
+}
+
+// Lấy danh mục từ MySQL
+async function loadCategories() {
+    try {
+        const response = await fetch('api/categories.php');
+
+        const data = await response.json();
+
+        if (!data.success) {
+            throw new Error(data.message || 'Không thể tải danh mục.');
+        }
+
+        cats = data.categories.map(c => ({
+            id: c.id,
+            name: c.name,
+            type: c.type,
+            limit: Number(c.limit) || 0
+        }));
+
+        rebuildCats();
+
+        return true;
+
+    } catch (error) {
+        console.error('Lỗi tải danh mục:', error);
+        alert('Không thể tải danh mục từ máy chủ.');
+        return false;
+    }
+}
 const T=(type,title,amount,date,category,kind='',x={})=>({id:nid++,type,title,amount,date,category,kind,cycle:'',endDate:'',note:'',...x});
 function seed(){
   const a=[T('income','Lương tháng 11',18000000,'2026-11-05','Lương'),T('income','Bán đồ cũ',1200000,'2026-11-08','Bán đồ cũ'),
@@ -23,20 +74,46 @@ function seed(){
   [['06',15,9],['07',17,10],['08',16,11],['09',18,9.5],['10',16.5,10.2]].forEach(([m,i,o])=>{
     a.push(T('income','Lương tháng '+m,i*1e6,`2026-${m}-05`,'Lương'),T('expense','Chi tiêu chung',o*0.6e6,`2026-${m}-12`,'Ăn uống','dot_xuat'),T('expense','Chi tiêu sinh hoạt',o*0.4e6,`2026-${m}-18`,'Sinh hoạt','co_dinh'));});
   return a;}
-let tx=store.get('tx')||seed();nid=Math.max(0,...tx.map(t=>t.id))+1;
+// Giao dịch sẽ được lấy từ MySQL thông qua API
+let tx = [];
+let nid = 1;
 let plans=store.get('plans')||[
  {title:'Mua máy giặt mới',cost:8500000,deadline:'2026-12-20',priority:'Cao'},{title:'Thay bàn học cho bé',cost:3200000,deadline:'2027-01-15',priority:'Cao'},
  {title:'Bảo dưỡng xe máy',cost:1800000,deadline:'2026-12-05',priority:'Trung bình'},{title:'Mua máy lọc không khí',cost:5000000,deadline:'2027-02-10',priority:'Thấp'}];
 plans=plans.map((p,i)=>({id:i+1,status:'wait',...p}));let pid=Math.max(0,...plans.map(p=>p.id))+1;
 const TODAY='2026-11-13';
-const save=()=>{store.set('tx',tx);store.set('plans',plans);store.set('cats',cats)};
+const save = () => {
+    store.set('tx', tx);
+    store.set('plans', plans);
+};
 
 const inMonth=(m,t)=>t.date.startsWith(m);
 const sum=(list,type)=>list.filter(t=>t.type===type).reduce((s,t)=>s+t.amount,0);
 const shift=(m,d)=>{let [y,mo]=m.split('-').map(Number);mo+=d;while(mo<1){mo+=12;y--}while(mo>12){mo-=12;y++}return y+'-'+String(mo).padStart(2,'0')};
 const sorted=l=>[...l].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
 const spentBy=(m)=>{const o={};tx.filter(t=>t.type==='expense'&&inMonth(m,t)).forEach(t=>o[t.category]=(o[t.category]||0)+t.amount);return o};
-const balance=()=>OPENING+sum(tx,'income')-sum(tx,'expense');
+// Lưu số dư lấy từ MySQL
+let balanceValue = 0;
+
+// Hàm trả về số dư hiện tại
+const balance = () => balanceValue;
+
+// Hàm tải và cập nhật số dư từ API
+async function refreshBalance() {
+    const response = await fetch('api/balance.php');
+
+    if (!response.ok) {
+        throw new Error('Không thể tải số dư từ máy chủ.');
+    }
+
+    const result = await response.json();
+
+    if (!result.success) {
+        throw new Error(result.message || 'Không thể lấy số dư.');
+    }
+
+    balanceValue = Number(result.so_du);
+}
 
 /* ---------- điều hướng ---------- */
 const pages={dashboard:'Tổng quan',transactions:'Quản lý thu chi',categories:'Danh mục & hạn mức',plans:'Kế hoạch mua sắm',optimize:'Tối ưu hóa'};
@@ -74,6 +151,7 @@ function drawCharts(sp,out){
   $('#legend').innerHTML=names.map((n,i)=>`<span><i style="background:${COLORS[i%6]}"></i>${esc(n)}<b>${out?Math.round(sp[n]/out*100):0}%</b></span>`).join('');
 }
 
+
 /* ---------- quản lý thu chi ---------- */
 let view=NOW,flt='all',editing=null;
 function fillCategoryFilter(){const all=[...new Set([...CATS.income,...CATS.expense])];const v=$('#fCategory').value;$('#fCategory').innerHTML='<option value="">Mọi danh mục</option>'+all.map(c=>`<option>${c}</option>`).join('');$('#fCategory').value=v}
@@ -88,7 +166,46 @@ function renderTransactions(){
   $('#txRows').innerHTML=data.map(t=>`<tr><td><div class="tx-name"><span class="tx-icon ${t.type}">${t.type==='income'?'↙':'↗'}</span><div><b>${esc(t.title)}</b><small>${t.type==='income'?'Khoản thu':'Khoản chi'}${t.cycle?' · '+esc(t.cycle):''}${t.note?' · '+esc(t.note):''}</small></div></div></td><td><span class="tag">${esc(t.category)}</span>${t.kind?` <span class="tag k-${t.kind}">${KIND[t.kind]}</span>`:''}</td><td>${dmy(t.date)}</td><td class="right amt ${t.type}">${t.type==='income'?'+':'−'}${money(t.amount)}</td><td><div class="act"><button data-edit="${t.id}">Sửa</button><button class="del" data-del="${t.id}">Xóa</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Không có giao dịch phù hợp trong tháng này.</td></tr>';
   $('#txCount').textContent=`Hiển thị ${data.length}/${month.length} giao dịch`;
   $$('[data-edit]').forEach(b=>b.onclick=()=>openTx(tx.find(t=>t.id==b.dataset.edit)));
-  $$('[data-del]').forEach(b=>b.onclick=()=>{const t=tx.find(x=>x.id==b.dataset.del);if(confirm(`Xóa giao dịch “${t.title}”?`)){tx=tx.filter(x=>x!==t);save();renderAll()}});
+ 
+  $$('[data-del]').forEach(b => {
+      b.onclick = async () => {
+          const t = tx.find(x => x.id == b.dataset.del);
+
+          if (!t) return;
+
+          if (confirm(`Xóa giao dịch “${t.title}”?`)) {
+              try {
+                  const formData = new FormData();
+                  formData.append('id', t.id);
+
+                  const response = await fetch('api/delete_transaction.php', {
+                      method: 'POST',
+                      body: formData
+                  });
+
+                  const result = await response.json();
+
+                  if (!response.ok || !result.success) {
+                      throw new Error(result.message || 'Không thể xóa giao dịch.');
+                  }
+
+                  // Xóa khỏi danh sách sau khi MySQL đã xóa thành công
+                  tx = tx.filter(x => x.id !== t.id);
+
+                  await refreshBalance();
+
+                  renderAll();
+
+                  alert('Xóa giao dịch thành công!');
+
+              } catch (error) {
+                  console.error('Lỗi xóa giao dịch:', error);
+                  alert(error.message || 'Có lỗi xảy ra khi xóa giao dịch.');
+              }
+          }
+      };
+  });
+
   const sp=spentBy(view);$('#catBars').innerHTML=Object.keys(sp).sort((a,b)=>sp[b]-sp[a]).map(c=>{const l=LIMITS[c]||0,p=l?sp[c]/l*100:0;return`<div class="bar-row"><div class="top"><b>${esc(c)}</b><span>${money(sp[c])}</span></div><div class="bar ${p>100?'over':''}"><span style="width:${Math.min(p,100)}%"></span></div><div class="mini-note">${l?`${Math.round(p)}% hạn mức ${money(l)}`:'Chưa đặt hạn mức'}</div></div>`}).join('')||'<div class="empty">Chưa có khoản chi.</div>';
 }
 $('#prevMonth').onclick=()=>{view=shift(view,-1);renderTransactions()};
@@ -108,10 +225,86 @@ function openTx(t){editing=t||null;form.reset();$('#txModalTitle').textContent=t
   if(t){form.elements.title.value=t.title;form.elements.amount.value=t.amount;form.elements.category.value=t.category;form.elements.kind.value=t.kind||'dot_xuat';form.elements.cycle.value=t.cycle||'Hàng tháng';form.elements.endDate.value=t.endDate;form.elements.note.value=t.note;syncForm()}
   $('#transactionModal').classList.add('show');form.elements.title.focus()}
 $$('[data-add]').forEach(b=>b.onclick=()=>openTx(null));
-form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),ex=f.get('type')==='expense',k=ex?f.get('kind'):'';
-  const r={type:f.get('type'),title:f.get('title').trim(),amount:+f.get('amount'),date:f.get('date'),category:f.get('category'),kind:k,cycle:k==='dinh_ky'?f.get('cycle'):'',endDate:k==='dinh_ky'?f.get('endDate'):'',note:f.get('note').trim()};
-  if(editing)Object.assign(editing,r);else tx.push({id:nid++,...r});
-  save();$('#transactionModal').classList.remove('show');if(r.date.slice(0,7)<=NOW)view=r.date.slice(0,7);renderAll()};
+
+form.onsubmit = async e => {
+    e.preventDefault();
+
+    const f = new FormData(form);
+    const ex = f.get('type') === 'expense';
+    const k = ex ? f.get('kind') : '';
+
+    const r = {
+        type: f.get('type'),
+        title: f.get('title').trim(),
+        amount: Number(f.get('amount')),
+        date: f.get('date'),
+        category: f.get('category'),
+        kind: k,
+        cycle: k === 'dinh_ky' ? f.get('cycle') : '',
+        endDate: k === 'dinh_ky' ? f.get('endDate') : '',
+        note: f.get('note').trim()
+    };
+
+    try {
+        let url;
+
+        if (editing) {
+            f.set('id', editing.id);
+            url = 'api/update_transaction.php';
+        } else {
+            url = 'api/add_transaction.php';
+        }
+
+        const response = await fetch(url, {
+            method: 'POST',
+            body: f
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Không thể lưu giao dịch.');
+        }
+
+        
+        // Tải lại danh sách giao dịch mới nhất từ MySQL
+        const txResponse = await fetch('api/transactions.php');
+
+        if (!txResponse.ok) {
+            throw new Error('Không thể tải lại danh sách giao dịch.');
+        }
+
+        const txData = await txResponse.json();
+
+        if (!Array.isArray(txData)) {
+            throw new Error('Dữ liệu giao dịch trả về không hợp lệ.');
+        }
+
+        // Cập nhật danh sách giao dịch
+        tx = txData;
+
+        // Cập nhật số dư từ MySQL
+        await refreshBalance();
+
+
+        editing = null;
+
+        $('#transactionModal').classList.remove('show');
+
+        if (r.date.slice(0, 7) <= NOW) {
+            view = r.date.slice(0, 7);
+        }
+
+        renderAll();
+
+        alert(result.message);
+
+    } catch (error) {
+        console.error('Lỗi lưu giao dịch:', error);
+        alert(error.message || 'Có lỗi xảy ra.');
+    }
+};
+
 
 /* ---------- danh mục ---------- */
 let editCat=null;const cform=$('#catForm');
@@ -119,16 +312,180 @@ const syncCat=()=>$('#limitRow').classList.toggle('hide',cform.elements.ctype.va
 $$('input[name=ctype]').forEach(r=>r.onchange=syncCat);
 function openCat(c){editCat=c||null;cform.reset();$('#catModalTitle').textContent=c?'Sửa danh mục':'Thêm danh mục';$('#ctypeRow').classList.toggle('hide',!!c);cform.elements.ctype.value=c?c.type:'expense';if(c){cform.elements.cname.value=c.name;cform.elements.limit.value=c.limit||''}syncCat();$('#catModal').classList.add('show');cform.elements.cname.focus()}
 $('#addCategory').onclick=()=>openCat(null);
-cform.onsubmit=e=>{e.preventDefault();const name=cform.elements.cname.value.trim(),type=editCat?editCat.type:cform.elements.ctype.value,limit=type==='expense'?(+cform.elements.limit.value||0):0;
-  if(cats.some(c=>c!==editCat&&c.type===type&&c.name.toLowerCase()===name.toLowerCase()))return alert('Danh mục này đã tồn tại.');
-  if(editCat){const old=editCat.name;tx.forEach(t=>{if(t.type===type&&t.category===old)t.category=name});Object.assign(editCat,{name,limit})}else cats.push({name,type,limit});
-  rebuildCats();save();$('#catModal').classList.remove('show');renderAll()};
-function renderCategories(){const sp=spentBy(NOW),ix=cats.map((c,i)=>({c,i}));
-  $('#categoryCards').innerHTML=ix.filter(x=>x.c.type==='expense').map(({c,i})=>{const u=sp[c.name]||0,l=c.limit,p=l?Math.round(u/l*100):0,cl=p>100?'over':p>=80?'warn':'';
-    return`<article class="card"><div class="cat-top"><span class="cat-sym">${ICONS[c.name]||'▣'}</span><div class="act"><button data-ce="${i}">Sửa</button><button class="del" data-cd="${i}">Xóa</button></div></div><h3>${esc(c.name)}</h3><div class="muted">Đã chi ${money(u)}${l?' / '+money(l):''}</div>${l?`<div class="progress ${cl}"><span style="width:${Math.min(p,100)}%"></span></div><div class="cat-meta"><span>${p}% đã dùng</span><b class="${p>100?'out-c':''}">${l>=u?'Còn '+money(l-u):'Vượt '+money(u-l)}</b></div>`:'<div class="mini-note">Chưa đặt hạn mức</div>'}</article>`}).join('');
-  $('#incomeCats').innerHTML=ix.filter(x=>x.c.type==='income').map(({c,i})=>`<span class="chip">${esc(c.name)}<button data-ce="${i}" aria-label="Sửa">✎</button><button data-cd="${i}" aria-label="Xóa">×</button></span>`).join('');
-  $$('[data-ce]').forEach(b=>b.onclick=()=>openCat(cats[b.dataset.ce]));
-  $$('[data-cd]').forEach(b=>b.onclick=()=>{const c=cats[b.dataset.cd];if(tx.some(t=>t.type===c.type&&t.category===c.name))return alert('Danh mục đang có giao dịch nên chưa thể xóa.');if(confirm(`Xóa danh mục “${c.name}”?`)){cats.splice(b.dataset.cd,1);rebuildCats();save();renderAll()}})}
+
+cform.onsubmit = async e => {
+    e.preventDefault();
+
+    const name = cform.elements.cname.value.trim();
+    const type = editCat ? editCat.type : cform.elements.ctype.value;
+    const limit = type === 'expense'
+        ? (+cform.elements.limit.value || 0)
+        : 0;
+
+    if (!name) {
+        return alert('Vui lòng nhập tên danh mục.');
+    }
+
+    if (cats.some(c =>
+        c !== editCat &&
+        c.type === type &&
+        c.name.toLowerCase() === name.toLowerCase()
+    )) {
+        return alert('Danh mục này đã tồn tại.');
+    }
+
+    try {
+        const isEdit = !!editCat;
+
+        const url = isEdit
+            ? 'api/update_category.php'
+            : 'api/add_category.php';
+
+        const params = new URLSearchParams({
+            name: name,
+            type: type,
+            limit: limit
+        });
+
+        if (isEdit) {
+            params.append('id', editCat.id);
+        }
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            credentials: 'same-origin',
+            body: params
+        });
+
+        const data = await response.json();
+
+        if (!data.success) {
+            return alert(data.message || 'Không thể lưu danh mục.');
+        }
+
+        if (isEdit) {
+            const oldName = editCat.name;
+
+            tx.forEach(t => {
+                if (t.type === type && t.category === oldName) {
+                    t.category = name;
+                }
+            });
+        }
+
+        await loadCategories();
+
+        $('#catModal').classList.remove('show');
+
+        renderAll();
+
+        alert(isEdit
+            ? 'Cập nhật danh mục thành công!'
+            : 'Thêm danh mục thành công!');
+
+    } catch (error) {
+        console.error(error);
+        alert('Lỗi kết nối máy chủ. Không thể lưu danh mục.');
+    }
+};
+
+
+function renderCategories() {
+    const sp = spentBy(NOW);
+    const ix = cats.map((c, i) => ({ c, i }));
+
+    $('#categoryCards').innerHTML = ix
+        .filter(x => x.c.type === 'expense')
+        .map(({ c, i }) => {
+            const u = sp[c.name] || 0;
+            const l = c.limit;
+            const p = l ? Math.round(u / l * 100) : 0;
+            const cl = p > 100 ? 'over' : p >= 80 ? 'warn' : '';
+
+            return `<article class="card">
+                <div class="cat-top">
+                    <span class="cat-sym">${ICONS[c.name] || '▣'}</span>
+                    <div class="act">
+                        <button data-ce="${i}">Sửa</button>
+                        <button class="del" data-cd="${i}">Xóa</button>
+                    </div>
+                </div>
+                <h3>${esc(c.name)}</h3>
+                <div class="muted">
+                    Đã chi ${money(u)}${l ? ' / ' + money(l) : ''}
+                </div>
+                ${l ? `
+                    <div class="progress ${cl}">
+                        <span style="width:${Math.min(p, 100)}%"></span>
+                    </div>
+                    <div class="cat-meta">
+                        <span>${p}% đã dùng</span>
+                        <b class="${p > 100 ? 'out-c' : ''}">
+                            ${l >= u ? 'Còn ' + money(l - u) : 'Vượt ' + money(u - l)}
+                        </b>
+                    </div>
+                ` : '<div class="mini-note">Chưa đặt hạn mức</div>'}
+            </article>`;
+        }).join('');
+
+    $('#incomeCats').innerHTML = ix
+        .filter(x => x.c.type === 'income')
+        .map(({ c, i }) => `
+            <span class="chip">
+                ${esc(c.name)}
+                <button data-ce="${i}" aria-label="Sửa">✎</button>
+                <button data-cd="${i}" aria-label="Xóa">×</button>
+            </span>
+        `).join('');
+
+    // Nút sửa danh mục
+    $$('[data-ce]').forEach(b => {
+        b.onclick = () => openCat(cats[Number(b.dataset.ce)]);
+    });
+
+    // Nút xóa danh mục: kết nối MySQL
+    $$('[data-cd]').forEach(b => {
+        b.onclick = async () => {
+            const c = cats[Number(b.dataset.cd)];
+
+            if (!confirm(`Xóa danh mục "${c.name}"?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch('api/delete_category.php', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded'
+                    },
+                    credentials: 'same-origin',
+                    body: new URLSearchParams({
+                        id: c.id
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!data.success) {
+                    alert(data.message || 'Không thể xóa danh mục.');
+                    return;
+                }
+
+                await loadCategories();
+                renderAll();
+
+                alert('Xóa danh mục thành công!');
+
+            } catch (error) {
+                console.error('Lỗi xóa danh mục:', error);
+                alert('Không thể kết nối máy chủ.');
+            }
+        };
+    });
+}
 
 /* ---------- kế hoạch ---------- */
 const PR={Cao:0,'Trung bình':1,'Thấp':2},prCls=p=>p==='Thấp'?'low':p==='Trung bình'?'medium':'';
@@ -184,8 +541,177 @@ $('#notifPanel').onclick=e=>e.stopPropagation();
 document.addEventListener('click',()=>$('#notifPanel').classList.remove('show'));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#notifPanel').classList.remove('show')});
 $('#readAll').onclick=()=>{alerts().forEach(x=>{if(!readKeys.includes(x.key))readKeys.push(x.key)});store.set('read',readKeys);renderAlerts()};
-function applyRole(){const r=ROLES[role];$('#userName').textContent=r.n;$('#userRole').textContent=r.r;$('#userAvatar').textContent=r.a;$('#roleSel').value=role}
-$('#roleSel').onchange=e=>{role=e.target.value;store.set('role',role);applyRole();renderAll()};
+function applyRole() {
+    // Thông tin người dùng và vai trò đã được hiển thị từ PHP trong index.php
+}
+
 
 function renderAll(){renderDashboard();fillCategoryFilter();renderTransactions();renderCategories();renderPlans();renderAlerts()}
-applyRole();renderAll();
+// Khởi tạo ứng dụng và lấy giao dịch từ MySQL
+
+async function initApp() {
+    await loadCategories();
+    try {
+        // Tải danh sách giao dịch
+        const response = await fetch('api/transactions.php');
+
+        if (!response.ok) {
+            throw new Error('Không thể kết nối API giao dịch.');
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data)) {
+            throw new Error(data.error || 'Dữ liệu giao dịch không hợp lệ.');
+        }
+
+        tx = data;
+
+        // Tải số dư từ MySQL
+        await refreshBalance();
+
+        // Hiển thị giao diện
+        applyRole();
+        renderAll();
+
+    } catch (error) {
+        console.error('Lỗi khởi tạo ứng dụng:', error);
+        alert(error.message || 'Không thể tải dữ liệu ứng dụng.');
+    }
+}
+
+initApp();
+
+
+  // ---------- mã mời gia đình ----------
+
+// HIỂN THỊ MÃ MỜI GIA ĐÌNH
+async function showInviteCode() {
+    const modal = document.getElementById('inviteModal');
+    const codeElement = document.getElementById('inviteCode');
+
+    if (!modal || !codeElement) {
+        alert('Không tìm thấy hộp thoại mã mời!');
+        return;
+    }
+
+    modal.style.display = 'flex';
+    codeElement.textContent = 'Đang tải...';
+
+    try {
+        const response = await fetch('api/invite_code.php');
+        const data = await response.json();
+
+        if (data.success) {
+            codeElement.textContent = data.ma_moi;
+        } else {
+            codeElement.textContent = data.message || 'Không lấy được mã mời!';
+        }
+    } catch (error) {
+        console.error('Lỗi lấy mã mời:', error);
+        codeElement.textContent = 'Không thể tải mã mời!';
+    }
+}
+
+// SAO CHÉP MÃ MỜI
+function copyInviteCode() {
+    const code = document.getElementById('inviteCode').textContent;
+
+    if (!code || code === 'Đang tải...') {
+        alert('Chưa có mã mời!');
+        return;
+    }
+
+    navigator.clipboard.writeText(code)
+        .then(() => alert('Đã sao chép mã mời!'))
+        .catch(() => alert('Không thể sao chép mã mời!'));
+}
+
+// ĐÓNG HỘP THOẠI
+function closeInviteCode() {
+    document.getElementById('inviteModal').style.display = 'none';
+}
+
+function toggleFamilyMembers() {
+    const panel = document.getElementById('familyMembersPanel');
+
+    if (!panel) {
+        alert('Không tìm thấy bảng thành viên!');
+        return;
+    }
+
+    const isHidden = window.getComputedStyle(panel).display === 'none';
+
+    if (isHidden) {
+        panel.style.display = 'block';
+        loadFamilyMembers();
+    } else {
+        panel.style.display = 'none';
+    }
+
+    console.log('Trạng thái bảng:', panel.style.display);
+}
+
+
+async function loadFamilyMembers() {
+    const list = document.getElementById('familyMembersList');
+
+    if (!list) {
+        console.error('Không tìm thấy familyMembersList');
+        return;
+    }
+
+    list.textContent = 'Đang tải thành viên...';
+
+    try {
+        const response = await fetch('api/family_members.php');
+        const data = await response.json();
+
+        if (!data.success) {
+            list.textContent = data.message || 'Không thể tải thành viên.';
+            return;
+        }
+
+        if (!data.members || data.members.length === 0) {
+            list.textContent = 'Gia đình chưa có thành viên.';
+            return;
+        }
+
+        list.innerHTML = data.members.map(member => {
+            const isOwner = member.vai_tro === 'chu_ho';
+
+            const firstLetter = member.ho_ten
+                ? member.ho_ten.trim().charAt(0).toUpperCase()
+                : '?';
+
+            return `
+                <div class="family-member-item">
+
+                    <div class="family-member-avatar">
+                        ${escapeHtml(firstLetter)}
+                    </div>
+
+                    <div class="family-member-info">
+                        <b>${escapeHtml(member.ho_ten)}</b>
+                        <small>${escapeHtml(member.email)}</small>
+                    </div>
+
+                    <span class="family-member-role ${isOwner ? 'owner' : ''}">
+                        ${isOwner ? 'Chủ hộ' : 'Thành viên'}
+                    </span>
+
+                </div>
+            `;
+        }).join('');
+
+    } catch (error) {
+        console.error('Lỗi tải thành viên:', error);
+        list.textContent = 'Lỗi tải danh sách thành viên.';
+    }
+}
+
+function escapeHtml(value) {
+    const div = document.createElement('div');
+    div.textContent = value ?? '';
+    return div.innerHTML;
+}

@@ -1,10 +1,4 @@
--- =====================================================================
--- CSDL "Hệ thống tối ưu hóa quản lý chi tiêu gia đình"
--- Sinh từ sơ đồ lớp: HoatDong_LuocDoLop_ToiUuHoaChiTieu_capnhat_2.drawio
--- Quy ước: lớp -> bảng (snake_case), thuộc tính -> cột, quan hệ 1–0..* -> khóa ngoại ở phía "nhiều".
--- Lớp «service» BoToiUu chỉ chứa phương thức nên không có bảng (xử lý ở PHP).
--- =====================================================================
-DROP DATABASE IF EXISTS quan_ly_chi_tieu;
+
 CREATE DATABASE quan_ly_chi_tieu CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE quan_ly_chi_tieu;
 
